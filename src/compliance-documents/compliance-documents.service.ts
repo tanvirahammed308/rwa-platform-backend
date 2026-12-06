@@ -1,4 +1,4 @@
-
+import { Prisma } from '../generated/prisma/client.js';
 import {
   Injectable,
   NotFoundException,
@@ -148,6 +148,8 @@ async findAll(
 
 
 
+
+
 async review(
   documentId: string,
   reviewerId: string,
@@ -164,74 +166,119 @@ async review(
     );
   }
 
-  // Step 2: Start database transaction
-  return this.prisma.$transaction(async (tx) => {
-    // Step 3: Find document
-    const document =
-      await tx.complianceDocument.findUnique({
-        where: { id: documentId },
-      });
+  // Step 2: Configure retry
+  const maxRetries = 3;
 
-    if (!document) {
-      throw new NotFoundException(
-        'Compliance document not found',
-      );
-    }
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      // Step 3: Start Serializable transaction
+      return await this.prisma.$transaction(
+        async (tx) => {
+          // Step 4: Find document
+          const document =
+            await tx.complianceDocument.findUnique({
+              where: { id: documentId },
+            });
 
-    // Step 4: Check document status
-    if (document.status !== 'PENDING') {
-      throw new BadRequestException(
-        'This document has already been reviewed',
-      );
-    }
+          if (!document) {
+            throw new NotFoundException(
+              'Compliance document not found',
+            );
+          }
 
-    // Step 5: Update document
-    const updatedDocument =
-      await tx.complianceDocument.update({
-        where: { id: documentId },
-        data: {
-          status: dto.status,
-          reviewNotes: dto.reviewNotes,
-          reviewerId,
-          reviewedAt: new Date(),
-        },
-        include: {
-          uploadedBy: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
+          // Step 5: Atomic conditional update
+          const updateResult =
+            await tx.complianceDocument.updateMany({
+              where: {
+                id: documentId,
+                status: 'PENDING',
+              },
+              data: {
+                status: dto.status,
+                reviewNotes: dto.reviewNotes ?? null,
+                reviewerId,
+                reviewedAt: new Date(),
+              },
+            });
+
+          // Step 6: Reject duplicate review
+          if (updateResult.count === 0) {
+            throw new BadRequestException(
+              'This document has already been reviewed',
+            );
+          }
+
+          // Step 7: Get updated document
+          const updatedDocument =
+            await tx.complianceDocument.findUnique({
+              where: { id: documentId },
+              include: {
+                uploadedBy: {
+                  select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                  },
+                },
+                reviewer: {
+                  select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                  },
+                },
+              },
+            });
+
+          // Step 8: Create audit log
+          await tx.complianceDocumentAuditLog.create({
+            data: {
+              documentId,
+              userId: reviewerId,
+              action: `COMPLIANCE_DOCUMENT_${dto.status}`,
+              oldStatus: 'PENDING',
+              newStatus: dto.status,
+              reviewNotes: dto.reviewNotes ?? null,
             },
-          },
-          reviewer: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-            },
-          },
+          });
+
+          // Step 9: Return response
+          return {
+            message: `Compliance document ${dto.status.toLowerCase()} successfully`,
+            data: updatedDocument,
+          };
         },
-      });
+        {
+          isolationLevel: 'Serializable',
+        },
+      );
+    } catch (error) {
+      // Step 10: Retry only Prisma P2034 errors
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      ) {
+        if (attempt === maxRetries) {
+          throw error;
+        }
 
-    // Step 6: Create audit log
-    await tx.complianceDocumentAuditLog.create({
-      data: {
-        documentId,
-        userId: reviewerId,
-        action: `COMPLIANCE_DOCUMENT_${dto.status}`,
-        oldStatus: document.status,
-        newStatus: dto.status,
-        reviewNotes: dto.reviewNotes,
-      },
-    });
+        // Small delay before retry
+        await new Promise((resolve) =>
+          setTimeout(resolve, 100 * attempt),
+        );
 
-    // Step 7: Return response
-    return {
-      message: `Compliance document ${dto.status.toLowerCase()} successfully`,
-      data: updatedDocument,
-    };
-  });
+        continue;
+      }
+
+      // Do not retry other errors
+      throw error;
+    }
+  }
+
+  throw new Error('Transaction retry attempts exhausted');
 }
+
+
 
 async getAuditLogs(
   documentId: string,
