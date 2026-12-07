@@ -1,16 +1,18 @@
 import {
   IsIn,
-  IsOptional,
   IsString,
   MaxLength,
+  Matches,
 } from 'class-validator';
 
 export class ReviewComplianceCaseDto {
   @IsIn(['APPROVED', 'REJECTED'])
   status: 'APPROVED' | 'REJECTED';
 
-  @IsOptional()
   @IsString()
   @MaxLength(1000)
-  reviewNotes?: string;
+  @Matches(/\S/, {
+    message: 'Review notes cannot be empty or contain only whitespace',
+  })
+  reviewNotes: string;
 }
