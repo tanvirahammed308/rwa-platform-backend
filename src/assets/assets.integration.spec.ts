@@ -1,4 +1,3 @@
-
 import 'dotenv/config';
 
 import {
@@ -54,6 +53,22 @@ describe('AssetsService PostgreSQL Integration Test', () => {
   // TEST 30
   let concurrentRestoreAssetId: string | undefined;
   let concurrentRestoreUserId: string | undefined;
+
+  // TEST 31
+  let concurrentUpdateAssetId: string | undefined;
+  let concurrentUpdateUserId: string | undefined;
+
+  // TEST 32
+  let concurrentStatusUpdateAssetId: string | undefined;
+  let concurrentStatusUpdateUserId: string | undefined;
+
+  // TEST 33
+  let concurrentSubmitAssetId: string | undefined;
+  let concurrentSubmitUserId: string | undefined;
+
+  // TEST 34
+  let concurrentUpdateArchiveAssetId: string | undefined;
+  let concurrentUpdateArchiveUserId: string | undefined;
 
   let originalDatabaseUrl: string | undefined;
 
@@ -217,6 +232,74 @@ describe('AssetsService PostgreSQL Integration Test', () => {
       if (concurrentRestoreUserId) {
         await prisma.user.deleteMany({
           where: { id: concurrentRestoreUserId },
+        });
+      }
+
+      // TEST 31 cleanup
+      if (concurrentUpdateAssetId) {
+        await prisma.auditLog.deleteMany({
+          where: { assetId: concurrentUpdateAssetId },
+        });
+
+        await prisma.asset.deleteMany({
+          where: { id: concurrentUpdateAssetId },
+        });
+      }
+
+      if (concurrentUpdateUserId) {
+        await prisma.user.deleteMany({
+          where: { id: concurrentUpdateUserId },
+        });
+      }
+
+      // TEST 32 cleanup
+      if (concurrentStatusUpdateAssetId) {
+        await prisma.auditLog.deleteMany({
+          where: { assetId: concurrentStatusUpdateAssetId },
+        });
+
+        await prisma.asset.deleteMany({
+          where: { id: concurrentStatusUpdateAssetId },
+        });
+      }
+
+      if (concurrentStatusUpdateUserId) {
+        await prisma.user.deleteMany({
+          where: { id: concurrentStatusUpdateUserId },
+        });
+      }
+
+      // TEST 33 cleanup
+      if (concurrentSubmitAssetId) {
+        await prisma.auditLog.deleteMany({
+          where: { assetId: concurrentSubmitAssetId },
+        });
+
+        await prisma.asset.deleteMany({
+          where: { id: concurrentSubmitAssetId },
+        });
+      }
+
+      if (concurrentSubmitUserId) {
+        await prisma.user.deleteMany({
+          where: { id: concurrentSubmitUserId },
+        });
+      }
+
+      // TEST 34 cleanup
+      if (concurrentUpdateArchiveAssetId) {
+        await prisma.auditLog.deleteMany({
+          where: { assetId: concurrentUpdateArchiveAssetId },
+        });
+
+        await prisma.asset.deleteMany({
+          where: { id: concurrentUpdateArchiveAssetId },
+        });
+      }
+
+      if (concurrentUpdateArchiveUserId) {
+        await prisma.user.deleteMany({
+          where: { id: concurrentUpdateArchiveUserId },
         });
       }
     } finally {
@@ -938,8 +1021,6 @@ describe('AssetsService PostgreSQL Integration Test', () => {
   // ==========================================
 
   it('should prevent two concurrent requests from restoring the same asset', async () => {
-    // Step 1: Create a temporary ADMIN user.
-
     const user = await prisma.user.create({
       data: {
         name: 'Concurrent Restore Integration Test User',
@@ -950,8 +1031,6 @@ describe('AssetsService PostgreSQL Integration Test', () => {
     });
 
     concurrentRestoreUserId = user.id;
-
-    // Step 2: Create an archived asset.
 
     const originalArchivedAt = new Date();
 
@@ -968,14 +1047,10 @@ describe('AssetsService PostgreSQL Integration Test', () => {
 
     concurrentRestoreAssetId = asset.id;
 
-    // Step 3: Send two restore requests concurrently.
-
     const results = await Promise.allSettled([
       assetsService.restore(asset.id, user.id),
       assetsService.restore(asset.id, user.id),
     ]);
-
-    // Step 4: Exactly one request should succeed.
 
     const successfulResults = results.filter(
       (result) => result.status === 'fulfilled',
@@ -987,9 +1062,6 @@ describe('AssetsService PostgreSQL Integration Test', () => {
 
     expect(successfulResults).toHaveLength(1);
     expect(failedResults).toHaveLength(1);
-
-    // Step 5: The other request must receive
-    // an expected state/conflict error.
 
     const failedResult = failedResults[0];
 
@@ -1005,8 +1077,6 @@ describe('AssetsService PostgreSQL Integration Test', () => {
         error instanceof BadRequestException,
     );
 
-    // Step 6: Verify the persisted database state.
-
     const persistedAsset = await prisma.asset.findUnique({
       where: { id: asset.id },
     });
@@ -1016,8 +1086,6 @@ describe('AssetsService PostgreSQL Integration Test', () => {
     }
 
     expect(persistedAsset.archivedAt).toBeNull();
-
-    // Step 7: Verify exactly one restore audit log.
 
     const auditLogs = await prisma.auditLog.findMany({
       where: { assetId: asset.id },
@@ -1034,5 +1102,430 @@ describe('AssetsService PostgreSQL Integration Test', () => {
         new: null,
       },
     });
+  }, 30000);
+
+  // ==========================================
+  // TEST 31: Concurrent Asset Update
+  // ==========================================
+
+  it('should prevent conflicting concurrent updates to the same asset', async () => {
+    const user = await prisma.user.create({
+      data: {
+        name: 'Concurrent Update Integration Test User',
+        email: `concurrent-update-${Date.now()}@example.com`,
+        passwordHash: 'temporary-test-hash',
+        role: 'ADMIN',
+      },
+    });
+
+    concurrentUpdateUserId = user.id;
+
+    const asset = await prisma.asset.create({
+      data: {
+        name: 'Concurrent Update Original Asset',
+        symbol: `CONCURRENT_UPDATE_${Date.now()}`,
+        assetType: 'REAL_ESTATE',
+        ownerId: user.id,
+        status: 'DRAFT',
+      },
+    });
+
+    concurrentUpdateAssetId = asset.id;
+
+    const results = await Promise.allSettled([
+      assetsService.update(
+        asset.id,
+        { name: 'Concurrent Update First Request' },
+        user.id,
+        'ADMIN',
+      ),
+      assetsService.update(
+        asset.id,
+        { name: 'Concurrent Update Second Request' },
+        user.id,
+        'ADMIN',
+      ),
+    ]);
+
+    const successfulResults = results.filter(
+      (result) => result.status === 'fulfilled',
+    );
+
+    const failedResults = results.filter(
+      (result) => result.status === 'rejected',
+    );
+
+    expect(successfulResults).toHaveLength(1);
+    expect(failedResults).toHaveLength(1);
+
+    const failedResult = failedResults[0];
+
+    if (!failedResult || failedResult.status !== 'rejected') {
+      throw new Error('Expected one update request to fail');
+    }
+
+    expect(failedResult.reason).toBeInstanceOf(ConflictException);
+
+    const persistedAsset = await prisma.asset.findUnique({
+      where: { id: asset.id },
+    });
+
+    if (!persistedAsset) {
+      throw new Error('Concurrent update asset was not found');
+    }
+
+    expect([
+      'Concurrent Update First Request',
+      'Concurrent Update Second Request',
+    ]).toContain(persistedAsset.name);
+
+    const auditLogs = await prisma.auditLog.findMany({
+      where: {
+        assetId: asset.id,
+        action: 'ASSET_UPDATED',
+      },
+    });
+
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].userId).toBe(user.id);
+    expect(auditLogs[0].changes).toBeDefined();
+  }, 30000);
+
+  // ==========================================
+  // TEST 32: Concurrent Asset Status Update
+  // ==========================================
+
+  it('should prevent conflicting concurrent status updates to the same asset', async () => {
+    const user = await prisma.user.create({
+      data: {
+        name: 'Concurrent Status Update Integration Test User',
+        email: `concurrent-status-${Date.now()}@example.com`,
+        passwordHash: 'temporary-test-hash',
+        role: 'ADMIN',
+      },
+    });
+
+    concurrentStatusUpdateUserId = user.id;
+
+    const asset = await prisma.asset.create({
+      data: {
+        name: 'Concurrent Status Update Test Asset',
+        symbol: `CONCURRENT_STATUS_${Date.now()}`,
+        assetType: 'REAL_ESTATE',
+        ownerId: user.id,
+        status: 'PENDING_REVIEW',
+      },
+    });
+
+    concurrentStatusUpdateAssetId = asset.id;
+
+    const results = await Promise.allSettled([
+      assetsService.updateStatus(
+        asset.id,
+        { status: 'APPROVED' },
+        user.id,
+      ),
+      assetsService.updateStatus(
+        asset.id,
+        { status: 'REJECTED' },
+        user.id,
+      ),
+    ]);
+
+    const successfulResults = results.filter(
+      (result) => result.status === 'fulfilled',
+    );
+
+    const failedResults = results.filter(
+      (result) => result.status === 'rejected',
+    );
+
+    expect(successfulResults).toHaveLength(1);
+    expect(failedResults).toHaveLength(1);
+
+    const failedResult = failedResults[0];
+
+    if (!failedResult || failedResult.status !== 'rejected') {
+      throw new Error('Expected one status update request to fail');
+    }
+
+    expect(failedResult.reason).toBeInstanceOf(ConflictException);
+
+    const persistedAsset = await prisma.asset.findUnique({
+      where: { id: asset.id },
+    });
+
+    if (!persistedAsset) {
+      throw new Error('Concurrent status update asset was not found');
+    }
+
+    expect(['APPROVED', 'REJECTED']).toContain(persistedAsset.status);
+
+    const auditLogs = await prisma.auditLog.findMany({
+      where: {
+        assetId: asset.id,
+        action: {
+          in: ['ASSET_APPROVED', 'ASSET_REJECTED'],
+        },
+      },
+    });
+
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].userId).toBe(user.id);
+
+    expect([
+      'ASSET_APPROVED',
+      'ASSET_REJECTED',
+    ]).toContain(auditLogs[0].action);
+
+    expect(auditLogs[0].newStatus).toBe(persistedAsset.status);
+  }, 30000);
+
+  // ==========================================
+  // TEST 33: Concurrent Submit For Review
+  // ==========================================
+
+  it('should prevent two concurrent requests from submitting the same asset for review', async () => {
+    const user = await prisma.user.create({
+      data: {
+        name: 'Concurrent Submit Integration Test User',
+        email: `concurrent-submit-${Date.now()}@example.com`,
+        passwordHash: 'temporary-test-hash',
+        role: 'ADMIN',
+      },
+    });
+
+    concurrentSubmitUserId = user.id;
+
+    const asset = await prisma.asset.create({
+      data: {
+        name: 'Concurrent Submit For Review Test Asset',
+        symbol: `CONCURRENT_SUBMIT_${Date.now()}`,
+        assetType: 'REAL_ESTATE',
+        ownerId: user.id,
+        status: 'DRAFT',
+        archivedAt: null,
+      },
+    });
+
+    concurrentSubmitAssetId = asset.id;
+
+    const results = await Promise.allSettled([
+      assetsService.submitForReview(asset.id, user.id, 'ADMIN'),
+      assetsService.submitForReview(asset.id, user.id, 'ADMIN'),
+    ]);
+
+    const successfulResults = results.filter(
+      (result) => result.status === 'fulfilled',
+    );
+
+    const failedResults = results.filter(
+      (result) => result.status === 'rejected',
+    );
+
+    expect(successfulResults).toHaveLength(1);
+    expect(failedResults).toHaveLength(1);
+
+    const failedResult = failedResults[0];
+
+    if (!failedResult || failedResult.status !== 'rejected') {
+      throw new Error('Expected one submit-for-review request to fail');
+    }
+
+    expect(failedResult.reason).toSatisfy(
+      (error: unknown) =>
+        error instanceof ConflictException ||
+        error instanceof BadRequestException,
+    );
+
+    const persistedAsset = await prisma.asset.findUnique({
+      where: { id: asset.id },
+    });
+
+    if (!persistedAsset) {
+      throw new Error('Concurrent submit asset was not found');
+    }
+
+    expect(persistedAsset.status).toBe('PENDING_REVIEW');
+    expect(persistedAsset.archivedAt).toBeNull();
+
+    const auditLogs = await prisma.auditLog.findMany({
+      where: {
+        assetId: asset.id,
+        action: 'ASSET_SUBMITTED_FOR_REVIEW',
+      },
+    });
+
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].userId).toBe(user.id);
+    expect(auditLogs[0].oldStatus).toBe('DRAFT');
+    expect(auditLogs[0].newStatus).toBe('PENDING_REVIEW');
+  }, 30000);
+
+  // ==========================================
+  // TEST 34: Concurrent Asset Update and Archive
+  // ==========================================
+
+  it('should safely handle concurrent asset update and archive operations', async () => {
+    // Step 1: Create a temporary ADMIN user.
+
+    const user = await prisma.user.create({
+      data: {
+        name: 'Concurrent Update Archive Integration Test User',
+        email: `concurrent-update-archive-${Date.now()}@example.com`,
+        passwordHash: 'temporary-test-hash',
+        role: 'ADMIN',
+      },
+    });
+
+    concurrentUpdateArchiveUserId = user.id;
+
+    // Step 2: Create a DRAFT asset.
+
+    const asset = await prisma.asset.create({
+      data: {
+        name: 'Concurrent Update Archive Original Asset',
+        symbol: `CONCURRENT_UPDATE_ARCHIVE_${Date.now()}`,
+        assetType: 'REAL_ESTATE',
+        ownerId: user.id,
+        status: 'DRAFT',
+        archivedAt: null,
+      },
+    });
+
+    concurrentUpdateArchiveAssetId = asset.id;
+
+    // Step 3: Execute update and archive concurrently.
+
+    const results = await Promise.allSettled([
+      assetsService.update(
+        asset.id,
+        {
+          name: 'Concurrent Update Archive Changed Asset',
+        },
+        user.id,
+        'ADMIN',
+      ),
+
+      assetsService.remove(
+        asset.id,
+        user.id,
+      ),
+    ]);
+
+    // Step 4: Identify the results.
+
+    const updateResult = results[0];
+    const archiveResult = results[1];
+
+    if (!updateResult || !archiveResult) {
+      throw new Error('Concurrent operation results are missing');
+    }
+
+    const updateSucceeded =
+      updateResult.status === 'fulfilled';
+
+    const archiveSucceeded =
+      archiveResult.status === 'fulfilled';
+
+    // At least one operation must succeed.
+
+    expect(
+      updateSucceeded || archiveSucceeded,
+    ).toBe(true);
+
+    // Step 5: Validate failed update operation.
+
+    if (updateResult.status === 'rejected') {
+      expect(updateResult.reason).toSatisfy(
+        (error: unknown) =>
+          error instanceof ConflictException ||
+          error instanceof BadRequestException,
+      );
+    }
+
+    // Step 6: Validate failed archive operation.
+
+    if (archiveResult.status === 'rejected') {
+      expect(archiveResult.reason).toSatisfy(
+        (error: unknown) =>
+          error instanceof ConflictException ||
+          error instanceof BadRequestException,
+      );
+    }
+
+    // Step 7: Verify final persisted asset.
+
+    const persistedAsset = await prisma.asset.findUnique({
+      where: { id: asset.id },
+    });
+
+    if (!persistedAsset) {
+      throw new Error(
+        'Concurrent update/archive asset was not found',
+      );
+    }
+
+    // If update succeeded, the changed name must be persisted.
+
+    if (updateSucceeded) {
+      expect(persistedAsset.name).toBe(
+        'Concurrent Update Archive Changed Asset',
+      );
+    } else {
+      expect(persistedAsset.name).toBe(
+        'Concurrent Update Archive Original Asset',
+      );
+    }
+
+    // If archive succeeded, archivedAt must not be null.
+
+    if (archiveSucceeded) {
+      expect(persistedAsset.archivedAt).not.toBeNull();
+    } else {
+      expect(persistedAsset.archivedAt).toBeNull();
+    }
+
+    // Step 8: Verify update audit logs.
+
+    const updateAuditLogs = await prisma.auditLog.findMany({
+      where: {
+        assetId: asset.id,
+        action: 'ASSET_UPDATED',
+      },
+    });
+
+    expect(updateAuditLogs).toHaveLength(
+      updateSucceeded ? 1 : 0,
+    );
+
+    // Step 9: Verify archive audit logs.
+
+    const archiveAuditLogs = await prisma.auditLog.findMany({
+      where: {
+        assetId: asset.id,
+        action: 'ASSET_ARCHIVED',
+      },
+    });
+
+    expect(archiveAuditLogs).toHaveLength(
+      archiveSucceeded ? 1 : 0,
+    );
+
+    // Step 10: Verify all audit logs belong to the test user.
+
+    const allAuditLogs = await prisma.auditLog.findMany({
+      where: {
+        assetId: asset.id,
+      },
+    });
+
+    for (const auditLog of allAuditLogs) {
+      expect(auditLog.userId).toBe(user.id);
+    }
+
+    expect(allAuditLogs).toHaveLength(
+      Number(updateSucceeded) + Number(archiveSucceeded),
+    );
   }, 30000);
 });

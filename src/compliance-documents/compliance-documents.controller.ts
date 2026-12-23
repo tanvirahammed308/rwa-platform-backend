@@ -1,4 +1,3 @@
-
 import {
   Controller,
   Post,
@@ -17,10 +16,7 @@ import {
   Res,
 } from '@nestjs/common';
 
-import {
-  ThrottlerGuard,
-  Throttle,
-} from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
@@ -276,7 +272,6 @@ export class ComplianceDocumentsController {
   // =========================================
 
   @Get(':documentId/download')
-  @UseGuards(ThrottlerGuard)
   @Throttle({
     default: {
       limit: 5,

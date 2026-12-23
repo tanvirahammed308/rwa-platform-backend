@@ -25,7 +25,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     email: string;
     role: string;
   }) {
-    if (!payload.sub || !payload.email) {
+    if (
+      !payload ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub.trim() ||
+      typeof payload.email !== 'string' ||
+      !payload.email.trim() ||
+      !['ISSUER', 'COMPLIANCE_OFFICER', 'ADMIN'].includes(payload.role)
+    ) {
       throw new UnauthorizedException('Invalid token payload');
     }
 
