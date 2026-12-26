@@ -320,4 +320,93 @@ describe('Auth API E2E Tests', () => {
       );
     });
   });
+
+  describe('JWT Database Revalidation Security', () => {
+    it('should reject an old token after the user role changes', async () => {
+      const email = `${emailPrefix}role-change@example.com`;
+
+      const registration = await registerUser(email);
+
+      expect(registration.status).toBe(201);
+
+      const loginResponse = await request(app.getHttpServer())
+        .post('/api/auth/login')
+        .set('X-Forwarded-For', nextTestIp())
+        .send({
+          email,
+          password: 'Password123!',
+        });
+
+      expect(loginResponse.status).toBe(200);
+
+      const oldToken = loginResponse.body.accessToken as string;
+
+      expect(oldToken).toBeDefined();
+
+      // Confirm the token works before changing the role.
+      const validResponse = await request(app.getHttpServer())
+        .get('/api/assets')
+        .set('Authorization', `Bearer ${oldToken}`)
+        .set('X-Forwarded-For', nextTestIp());
+
+      expect(validResponse.status).toBe(200);
+
+      // Change the user's role directly in the test database.
+      await prisma.user.update({
+        where: { email },
+        data: { role: 'ADMIN' },
+      });
+
+      // The old token still contains ISSUER and must be rejected.
+      const oldTokenResponse = await request(app.getHttpServer())
+        .get('/api/assets')
+        .set('Authorization', `Bearer ${oldToken}`)
+        .set('X-Forwarded-For', nextTestIp());
+
+      expect(oldTokenResponse.status).toBe(401);
+    });
+
+    it('should reject an old token after the user is deleted', async () => {
+      const email = `${emailPrefix}deleted-user@example.com`;
+
+      const registration = await registerUser(email);
+
+      expect(registration.status).toBe(201);
+
+      const loginResponse = await request(app.getHttpServer())
+        .post('/api/auth/login')
+        .set('X-Forwarded-For', nextTestIp())
+        .send({
+          email,
+          password: 'Password123!',
+        });
+
+      expect(loginResponse.status).toBe(200);
+
+      const oldToken = loginResponse.body.accessToken as string;
+
+      expect(oldToken).toBeDefined();
+
+      // Confirm the token works before deleting the user.
+      const validResponse = await request(app.getHttpServer())
+        .get('/api/assets')
+        .set('Authorization', `Bearer ${oldToken}`)
+        .set('X-Forwarded-For', nextTestIp());
+
+      expect(validResponse.status).toBe(200);
+
+      // Delete only this test user.
+      await prisma.user.delete({
+        where: { email },
+      });
+
+      // The deleted user's old token must be rejected.
+      const deletedUserResponse = await request(app.getHttpServer())
+        .get('/api/assets')
+        .set('Authorization', `Bearer ${oldToken}`)
+        .set('X-Forwarded-For', nextTestIp());
+
+      expect(deletedUserResponse.status).toBe(401);
+    });
+  });
 });
