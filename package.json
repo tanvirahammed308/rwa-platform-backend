@@ -42,7 +42,8 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "viem": "^2.58.15"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",

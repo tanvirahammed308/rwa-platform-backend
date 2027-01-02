@@ -15,12 +15,21 @@ async function bootstrap() {
   app.use(helmet());
 
   // 2. CORS configuration
-  const frontendUrl =
-    process.env.FRONTEND_URL ?? 'http://localhost:5173';
+  const allowedOrigins = [
+    'http://localhost:3000',
+    'http://localhost:5173',
+  ];
 
   app.enableCors({
-    origin: frontendUrl,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    origin: (origin, callback) => {
+      // Allow requests without an Origin header (e.g. Postman)
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`CORS blocked for origin: ${origin}`), false);
+      }
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
   });
@@ -38,7 +47,7 @@ async function bootstrap() {
   );
 
   // 5. Start server
-  const port = process.env.PORT ?? 3000;
+  const port = process.env.PORT ?? 7000;
 
   await app.listen(port);
 
